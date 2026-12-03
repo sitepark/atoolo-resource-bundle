@@ -63,6 +63,8 @@ class ResourceChangesTest extends TestCase
                 ['changed' => [['id' => '1', 'path' => '/../a.php']]],
             ],
             'removed no object' => [['removed' => ['1']]],
+            'removed file without path' => [['removedFiles' => [['id' => '1']]]],
+            'removed files no list' => [['removedFiles' => ['a' => 1]]],
             'invalid publication type' => [
                 ['changed' => [
                     ['id' => '1', 'path' => '/a.php', 'publicationType' => 'config'],
@@ -86,6 +88,7 @@ class ResourceChangesTest extends TestCase
                 new ResourceChange('3', '/genai/glossary/c.php', 'CONFIG'),
             ],
             ['2'],
+            [new ResourceChange('4', '/redirects/d.php', 'CONFIG')],
         );
         $this->assertEquals(
             $changes,
@@ -98,8 +101,35 @@ class ResourceChangesTest extends TestCase
         $changes = new ResourceChanges(
             [new ResourceChange('1', '/a.php')],
             ['2', '3'],
+            [new ResourceChange('4', '/redirects/d.php', 'CONFIG')],
         );
-        $this->assertSame(3, $changes->count());
+        $this->assertSame(4, $changes->count());
+        $this->assertFalse($changes->isEmpty());
+    }
+
+    public function testFromArrayWithRemovedFiles(): void
+    {
+        $changes = ResourceChanges::fromArray([
+            'removed' => [['id' => '3']],
+            'removedFiles' => [
+                ['id' => '3', 'path' => '/redirects/a.php', 'publicationType' => 'CONFIG'],
+            ],
+        ]);
+
+        $this->assertEquals(
+            new ResourceChanges(
+                [],
+                ['3'],
+                [new ResourceChange('3', '/redirects/a.php', 'CONFIG')],
+            ),
+            $changes,
+        );
+    }
+
+    public function testOnlyRemovedFilesAreNotEmpty(): void
+    {
+        $changes = new ResourceChanges([], [], [new ResourceChange('1', '/a.php', 'CONFIG')]);
+        $this->assertFalse($changes->isEmpty());
     }
 
     public function testChangedPaths(): void
@@ -191,6 +221,66 @@ class ResourceChangesTest extends TestCase
 
         $this->assertEquals(
             new ResourceChanges([new ResourceChange('1', '/a.php')], ['2']),
+            $merged,
+        );
+    }
+
+    public function testMergeLaterFileRemovalWins(): void
+    {
+        $merged = (new ResourceChanges([
+            new ResourceChange('1', '/redirects/a.php', 'CONFIG'),
+            new ResourceChange('2', '/b.php'),
+        ]))->merge(new ResourceChanges([], [], [
+            new ResourceChange('1', '/redirects/a.php', 'CONFIG'),
+        ]));
+
+        $this->assertEquals(
+            new ResourceChanges(
+                [new ResourceChange('2', '/b.php')],
+                [],
+                [new ResourceChange('1', '/redirects/a.php', 'CONFIG')],
+            ),
+            $merged,
+        );
+    }
+
+    public function testMergeLaterFileChangeWins(): void
+    {
+        $merged = (new ResourceChanges([], [], [
+            new ResourceChange('1', '/redirects/a.php', 'CONFIG'),
+        ]))->merge(new ResourceChanges([
+            new ResourceChange('1', '/redirects/a.php', 'CONFIG'),
+        ]));
+
+        $this->assertEquals(
+            new ResourceChanges([new ResourceChange('1', '/redirects/a.php', 'CONFIG')]),
+            $merged,
+        );
+    }
+
+    public function testMergeFileRemovalKeepsAResourceAtThatPath(): void
+    {
+        $merged = (new ResourceChanges([new ResourceChange('1', '/a.php')]))
+            ->merge(new ResourceChanges([], [], [
+                new ResourceChange('2', '/a.php', 'CONFIG'),
+            ]));
+
+        $this->assertCount(1, $merged->changed);
+        $this->assertCount(1, $merged->removedFiles);
+    }
+
+    public function testMergeKeepsRemovedFilesOfARemovedResource(): void
+    {
+        $merged = (new ResourceChanges([], [], [
+            new ResourceChange('1', '/redirects/a.php', 'CONFIG'),
+        ]))->merge(new ResourceChanges([], ['1']));
+
+        $this->assertEquals(
+            new ResourceChanges(
+                [],
+                ['1'],
+                [new ResourceChange('1', '/redirects/a.php', 'CONFIG')],
+            ),
             $merged,
         );
     }
