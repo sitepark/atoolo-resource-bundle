@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Atoolo\Resource\Change;
 
 /**
- * A resource the CMS has created or changed.
+ * A file the CMS has created or changed - or removed, as an entry of
+ * {@see ResourceChanges::$removedFiles}.
  *
  * The path is the one of the published file, relative to the directory of
  * its publication type - a translation is addressed by its own file, e.g.
