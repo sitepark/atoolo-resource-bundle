@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Atoolo\Resource\Change;
 
 /**
- * A file the CMS has created or changed - or removed, as an entry of
- * {@see ResourceChanges::$removedFiles}.
+ * A resource the CMS has created or changed.
  *
  * The path is the one of the published file, relative to the directory of
  * its publication type - a translation is addressed by its own file, e.g.
@@ -45,7 +44,16 @@ final class ResourceChange
      */
     public function isResource(): bool
     {
-        return $this->publicationType === null
-            || in_array($this->publicationType, self::RESOURCE_TYPES, true);
+        return self::isResourceType($this->publicationType);
+    }
+
+    /**
+     * Whether files of the publication type lie in the resource directory;
+     * an unknown type (null) is taken for a resource.
+     */
+    public static function isResourceType(?string $publicationType): bool
+    {
+        return $publicationType === null
+            || in_array($publicationType, self::RESOURCE_TYPES, true);
     }
 }

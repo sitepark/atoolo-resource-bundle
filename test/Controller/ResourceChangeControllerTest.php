@@ -26,7 +26,7 @@ class ResourceChangeControllerTest extends TestCase
         );
         $response = $controller->version();
         $this->assertSame(Response::HTTP_OK, $response->getStatusCode());
-        $this->assertSame('{"version":1}', $response->getContent());
+        $this->assertSame('{"version":2}', $response->getContent());
     }
 
     public function testNotifyDispatchesTheChanges(): void

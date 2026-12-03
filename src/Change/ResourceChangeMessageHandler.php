@@ -38,8 +38,7 @@ class ResourceChangeMessageHandler
         $changes = $message->changes;
         $this->logger->info('Handle resource changes', [
             'changed' => count($changes->changed),
-            'removed' => count($changes->removedIds),
-            'removedFiles' => count($changes->removedFiles),
+            'removed' => count($changes->removed),
         ]);
 
         $failed = [];
