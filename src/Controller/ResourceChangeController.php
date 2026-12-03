@@ -32,9 +32,12 @@ final class ResourceChangeController
 {
     /**
      * Version of the notification format. The CMS asks for it to learn
-     * whether a website accepts notifications at all.
+     * whether a website accepts notifications at all, and which ones:
+     * version 2 reads removals of single files (a removal with path, see
+     * {@see \Atoolo\Resource\Change\ResourceRemoval}); a CMS sends them only
+     * to websites of version 2 or later.
      */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     public function __construct(
         private readonly MessageBusInterface $bus,

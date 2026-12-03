@@ -7,41 +7,65 @@ namespace Atoolo\Resource\Change;
 use InvalidArgumentException;
 
 /**
- * The resources the CMS has created, changed or removed.
+ * The resources and files the CMS has created, changed or removed.
  *
- * A removal applies to every language of the resource, because the CMS
- * removes a resource as a whole.
- *
- * Removed files name the files the CMS deleted that a removal by id does not
- * describe: the file of a configuration, which is no resource and has no
- * document to remove by its id, e.g. when its object is depublished or moved.
- * A CMS that does not report them reports removals by id only.
+ * A removal without path applies to every language of the resource, because
+ * the CMS removes a resource as a whole. A removal with path names a single
+ * file that is gone, see {@see ResourceRemoval}.
  */
 final class ResourceChanges
 {
     /**
+     * @var list<ResourceRemoval>
+     */
+    public readonly array $removed;
+
+    /**
+     * The ids of the removed resources; removed files are left out.
+     *
+     * @var list<string>
+     */
+    public readonly array $removedIds;
+
+    /**
      * @param list<ResourceChange> $changed
-     * @param list<string> $removedIds
-     * @param list<ResourceChange> $removedFiles
+     * @param list<ResourceRemoval|string> $removed a string is the id of a
+     *   removed resource
      */
     public function __construct(
         public readonly array $changed = [],
-        public readonly array $removedIds = [],
-        public readonly array $removedFiles = [],
-    ) {}
+        array $removed = [],
+    ) {
+        $this->removed = array_map(
+            static fn(ResourceRemoval|string $removal) => is_string($removal)
+                ? new ResourceRemoval($removal)
+                : $removal,
+            $removed,
+        );
+        $this->removedIds = self::idsOf($this->removed);
+    }
+
+    /**
+     * The removed files, the removals that do not remove a resource.
+     *
+     * @return list<ResourceRemoval>
+     */
+    public function removedFiles(): array
+    {
+        return array_values(array_filter(
+            $this->removed,
+            static fn(ResourceRemoval $removal) => $removal->isFile(),
+        ));
+    }
 
     public function isEmpty(): bool
     {
-        return empty($this->changed)
-            && empty($this->removedIds)
-            && empty($this->removedFiles);
+        return empty($this->changed) && empty($this->removed);
     }
 
     public function count(): int
     {
-        return count($this->changed)
-            + count($this->removedIds)
-            + count($this->removedFiles);
+        return count($this->changed) + count($this->removed);
     }
 
     /**
@@ -77,75 +101,55 @@ final class ResourceChanges
 
     /**
      * Merges the changes of a later notification into these. The last
-     * action on a resource wins: a later removal drops earlier changes of
-     * the resource, a later change revokes an earlier removal. Likewise the
-     * last action on a file wins: a later removal of the file drops an
-     * earlier change of it, a later change revokes an earlier removal.
+     * action wins, on a resource and on a file: a later removal of the
+     * resource drops earlier changes of it, a later removal of a file drops
+     * an earlier change of that file, and a later change revokes an earlier
+     * removal of the resource or of the file.
      */
     public function merge(self $later): self
     {
-        $laterRemoved = array_flip($later->removedIds);
+        $laterRemovedIds = array_flip($later->removedIds);
         $laterChangedIds = [];
         $laterChangedFiles = [];
         foreach ($later->changed as $change) {
             $laterChangedIds[$change->id] = true;
-            $laterChangedFiles[self::fileKey($change)] = true;
+            $laterChangedFiles[self::fileKey($change->path, $change->publicationType)] = true;
         }
         $laterRemovedFiles = [];
-        foreach ($later->removedFiles as $file) {
-            $laterRemovedFiles[self::fileKey($file)] = true;
+        foreach ($later->removedFiles() as $removal) {
+            $laterRemovedFiles[self::fileKey((string) $removal->path, $removal->publicationType)] = true;
         }
 
         $changed = [];
         foreach ($this->changed as $change) {
-            if (isset($laterRemovedFiles[self::fileKey($change)])) {
-                continue;
+            $key = self::fileKey($change->path, $change->publicationType);
+            if (!isset($laterRemovedFiles[$key])) {
+                $changed[$key] = $change;
             }
-            $changed[self::fileKey($change)] = $change;
         }
         foreach ($later->changed as $change) {
-            $changed[self::fileKey($change)] = $change;
+            $changed[self::fileKey($change->path, $change->publicationType)] = $change;
         }
-        foreach ($changed as $key => $change) {
-            if (isset($laterRemoved[$change->id])) {
-                unset($changed[$key]);
-            }
-        }
-
-        $removedFiles = [];
-        foreach ($this->removedFiles as $file) {
-            if (!isset($laterChangedFiles[self::fileKey($file)])) {
-                $removedFiles[self::fileKey($file)] = $file;
-            }
-        }
-        foreach ($later->removedFiles as $file) {
-            $removedFiles[self::fileKey($file)] = $file;
-        }
-
-        $removedIds = [];
-        foreach ([...$this->removedIds, ...$later->removedIds] as $id) {
-            if (isset($laterChangedIds[$id]) && !isset($laterRemoved[$id])) {
-                continue;
-            }
-            $removedIds[$id] = $id;
-        }
-
-        return new self(
-            array_values($changed),
-            array_values($removedIds),
-            array_values($removedFiles),
+        $changed = array_filter(
+            $changed,
+            static fn(ResourceChange $change) => !isset($laterRemovedIds[$change->id]),
         );
-    }
 
-    /**
-     * A configuration may lie at the path of a resource, so the key of a
-     * file includes the publication type of a file that is no resource.
-     */
-    private static function fileKey(ResourceChange $change): string
-    {
-        return $change->isResource()
-            ? $change->path
-            : $change->publicationType . ':' . $change->path;
+        $removed = [];
+        foreach ($this->removed as $removal) {
+            $revoked = $removal->isFile()
+                ? isset($laterChangedFiles[self::fileKey((string) $removal->path, $removal->publicationType)])
+                : isset($laterChangedIds[$removal->id])
+                    && !isset($laterRemovedIds[$removal->id]);
+            if (!$revoked) {
+                $removed[self::removalKey($removal)] = $removal;
+            }
+        }
+        foreach ($later->removed as $removal) {
+            $removed[self::removalKey($removal)] = $removal;
+        }
+
+        return new self(array_values($changed), array_values($removed));
     }
 
     /**
@@ -155,10 +159,9 @@ final class ResourceChanges
      *         path: string,
      *         publicationType?: string
      *     }>,
-     *     removed: list<array{id: string}>,
-     *     removedFiles: list<array{
+     *     removed: list<array{
      *         id: string,
-     *         path: string,
+     *         path?: string,
      *         publicationType?: string
      *     }>
      * }
@@ -166,29 +169,22 @@ final class ResourceChanges
     public function toArray(): array
     {
         return [
-            'changed' => array_map(self::fileToArray(...), $this->changed),
-            'removed' => array_map(
-                static fn(string $id) => ['id' => $id],
-                $this->removedIds,
+            'changed' => array_map(
+                static fn(ResourceChange $change) => [
+                    'id' => $change->id,
+                    'path' => $change->path,
+                ] + self::entry($change->id, null, $change->publicationType),
+                $this->changed,
             ),
-            'removedFiles' => array_map(
-                self::fileToArray(...),
-                $this->removedFiles,
+            'removed' => array_map(
+                static fn(ResourceRemoval $removal) => self::entry(
+                    $removal->id,
+                    $removal->path,
+                    $removal->publicationType,
+                ),
+                $this->removed,
             ),
         ];
-    }
-
-    /**
-     * @return array{id: string, path: string, publicationType?: string}
-     */
-    private static function fileToArray(ResourceChange $change): array
-    {
-        return [
-            'id' => $change->id,
-            'path' => $change->path,
-        ] + ($change->publicationType === null
-            ? []
-            : ['publicationType' => $change->publicationType]);
     }
 
     /**
@@ -203,29 +199,93 @@ final class ResourceChanges
 
         $changed = [];
         foreach (self::list($data, 'changed') as $i => $entry) {
-            $changed[] = self::file($entry, "changed[$i]");
+            $changed[] = new ResourceChange(
+                self::id($entry, "changed[$i]"),
+                self::path($entry, "changed[$i]"),
+                self::publicationType($entry, "changed[$i]"),
+            );
         }
 
-        $removedIds = [];
+        $removed = [];
         foreach (self::list($data, 'removed') as $i => $entry) {
-            $removedIds[] = self::id($entry, "removed[$i]");
+            $hasPath = is_array($entry) && isset($entry['path']);
+            $removed[] = new ResourceRemoval(
+                self::id($entry, "removed[$i]"),
+                $hasPath ? self::path($entry, "removed[$i]") : null,
+                $hasPath ? self::publicationType($entry, "removed[$i]") : null,
+            );
         }
 
-        $removedFiles = [];
-        foreach (self::list($data, 'removedFiles') as $i => $entry) {
-            $removedFiles[] = self::file($entry, "removedFiles[$i]");
-        }
-
-        return new self($changed, $removedIds, $removedFiles);
+        return new self($changed, $removed);
     }
 
-    private static function file(mixed $entry, string $name): ResourceChange
+    /**
+     * Messages of the spool are serialized as PHP objects. A message written
+     * before removals had their own class lacks `removed`; it is read from
+     * the ids of the removed resources then.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function __unserialize(array $data): void
     {
-        return new ResourceChange(
-            self::id($entry, $name),
-            self::path($entry, $name),
-            self::publicationType($entry, $name),
-        );
+        /** @var list<ResourceChange> $changed */
+        $changed = is_array($data['changed'] ?? null) ? $data['changed'] : [];
+        /** @var list<ResourceRemoval|string> $removed */
+        $removed = is_array($data['removed'] ?? null)
+            ? $data['removed']
+            : (is_array($data['removedIds'] ?? null) ? $data['removedIds'] : []);
+        $this->__construct($changed, $removed);
+    }
+
+    /**
+     * @param list<ResourceRemoval> $removed
+     * @return list<string>
+     */
+    private static function idsOf(array $removed): array
+    {
+        $ids = [];
+        foreach ($removed as $removal) {
+            if (!$removal->isFile()) {
+                $ids[] = $removal->id;
+            }
+        }
+        return $ids;
+    }
+
+    /**
+     * @return array{id: string, path?: string, publicationType?: string}
+     */
+    private static function entry(
+        string $id,
+        ?string $path,
+        ?string $publicationType,
+    ): array {
+        $entry = ['id' => $id];
+        if ($path !== null) {
+            $entry['path'] = $path;
+        }
+        if ($publicationType !== null) {
+            $entry['publicationType'] = $publicationType;
+        }
+        return $entry;
+    }
+
+    /**
+     * A configuration may lie at the path of a resource, so the key of a
+     * file includes the publication type of a file that is no resource.
+     */
+    private static function fileKey(string $path, ?string $publicationType): string
+    {
+        return ResourceChange::isResourceType($publicationType)
+            ? $path
+            : $publicationType . ':' . $path;
+    }
+
+    private static function removalKey(ResourceRemoval $removal): string
+    {
+        return $removal->path === null
+            ? 'id:' . $removal->id
+            : 'file:' . self::fileKey($removal->path, $removal->publicationType);
     }
 
     /**
