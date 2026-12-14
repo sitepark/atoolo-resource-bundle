@@ -115,6 +115,9 @@ class LangPathService
             $this->resourceChannel->translationLocales as $availableLocale
         ) {
             $primaryLang = Locale::getPrimaryLanguage($availableLocale);
+            if ($primaryLang === null) {
+                continue;
+            }
             $map[$primaryLang] = $availableLocale;
         }
         return $map;
