@@ -8,6 +8,7 @@ $finder = (new \PhpCsFixer\Finder())
     ->files()->notName('compileError.php');
 
 return (new \PhpCsFixer\Config())
+    ->setUnsupportedPhpVersionAllowed(true)
     ->setCacheFile('var/cache/php-cs-fixer')
     ->setFinder($finder)
     ->setRules(['@PER-CS' => true]);

@@ -51,6 +51,26 @@ class LangPathServiceTest extends TestCase
         );
     }
 
+    public function testLangToLocaleSkipsLocaleWithoutPrimaryLanguage(): void
+    {
+        // ICU rejects locale strings longer than 156 characters, so
+        // Locale::getPrimaryLanguage() returns null for them.
+        $invalidLocale = str_repeat('x', 200);
+        $service = new LangPathService(
+            $this->createResourceChannel(['de_DE', $invalidLocale, 'en_US']),
+        );
+
+        $this->assertSame(
+            ['de_DE', 'en_US'],
+            [
+                $service->langToLocale(ResourceLanguage::of('de')),
+                $service->langToLocale(ResourceLanguage::of('en')),
+            ],
+            'Locales without a primary language should be skipped '
+                . 'without affecting the valid ones',
+        );
+    }
+
     public function testParseReturnsLangPathForLanguagePrefix(): void
     {
         $this->assertEquals(
