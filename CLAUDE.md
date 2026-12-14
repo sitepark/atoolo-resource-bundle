@@ -15,13 +15,13 @@ composer install
 # Run all tests with coverage
 composer test
 # or directly:
-./tools/phpunit.phar -c phpunit.xml --coverage-text
+./vendor/bin/phpunit -c phpunit.xml --coverage-text
 
 # Run a single test file
-./tools/phpunit.phar -c phpunit.xml test/Loader/SiteKitLoaderTest.php
+./vendor/bin/phpunit -c phpunit.xml test/Loader/SiteKitLoaderTest.php
 
 # Run a single test method
-./tools/phpunit.phar -c phpunit.xml --filter testMethodName test/Loader/SiteKitLoaderTest.php
+./vendor/bin/phpunit -c phpunit.xml --filter testMethodName test/Loader/SiteKitLoaderTest.php
 
 # Run all static analysis (lint, phpstan, cs-fixer, compatibility check)
 composer analyse
