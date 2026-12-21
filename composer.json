@@ -13,7 +13,7 @@
         "php": ">=8.1 <8.7.0",
         "ext-intl": "*",
         "psr/log": "^3",
-        "symfony/config": "^6.3 || ^7.4.8",
+        "symfony/config": "^8.2.2",
         "symfony/console": "^6.3 || ^7.4.7",
         "symfony/dependency-injection": "^6.3 || ^7.4.8",
         "symfony/event-dispatcher": "^6.3 || ^7.4.7",
